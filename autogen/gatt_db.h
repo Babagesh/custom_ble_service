@@ -22,8 +22,11 @@ extern const sli_bt_gattdb_t gattdb;
 #define gattdb_system_id                      24
 #define gattdb_led_control                    27
 #define gattdb_report_button                  29
-#define gattdb_ota                            31
-#define gattdb_ota_control                    33
+#define gattdb_button_counter                 33
+#define gattdb_my_data1                       36
+#define gattdb_my_data2                       38
+#define gattdb_ota                            40
+#define gattdb_ota_control                    42
 
 #define gattdb_generic_attribute_len          2
 #define gattdb_service_changed_char_len       4
@@ -38,6 +41,9 @@ extern const sli_bt_gattdb_t gattdb;
 #define gattdb_system_id_len                  8
 #define gattdb_led_control_len                1
 #define gattdb_report_button_len              1
+#define gattdb_button_counter_len             2
+#define gattdb_my_data1_len                   4
+#define gattdb_my_data2_len                   4
 #define gattdb_ota_len                        16
 
 

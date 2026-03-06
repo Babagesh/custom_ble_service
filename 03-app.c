@@ -27,6 +27,16 @@
  * 3. This notice may not be removed or altered from any source distribution.
  *
  ******************************************************************************/
+
+/*
+ * UUIDS:
+ * - Knight Service: 0xFD00
+ * - ButtonCounter:  0xFD01
+ * - MyData1:        0xFD02
+ * - MyData2:        0xFD03
+ * Wrote zero and pressed button 9 times
+ */
+
 #include "app_assert.h"
 #include "app_log.h"
 #include "sl_bt_api.h"
@@ -65,14 +75,22 @@ void app_process_action(void)
   // Check if there was a report button interaction.
   if (app_get_button_state()) {
     sl_status_t sc;
+    uint8_t btn_state = sl_button_get_state(SL_SIMPLE_BUTTON_INSTANCE(0));
+    if(btn_state == SL_SIMPLE_BUTTON_PRESSED)
+      {
+        uint16_t count = 0;
+        size_t length;
 
-    sc = update_report_button_characteristic();
-    app_log_status_error(sc);
+        sc = sl_bt_gatt_server_read_attribute_value(gattdb_button_counter, 0, sizeof(count), &length, &count);
+        app_log_status_error(sc);
+        count++;
+        sc = sl_bt_gatt_server_write_attribute_value(gattdb_button_counter, 0, sizeof(count), &count);
+        app_log_status_error(sc);
+        app_log_info("  Button Pushed! ButtonCounter updated to: %d\r\n", count);
+        sc = sl_bt_gatt_server_notify_all(gattdb_button_counter, sizeof(count), (uint8_t *)&count);
+        app_log_status_error(sc);
+      }
 
-    if (sc == SL_STATUS_OK) {
-      sc = send_report_button_notification();
-      app_log_status_error(sc);
-    }
     /////////////////////////////////////////////////////////////////////////////
     // Put your additional application code here!                              //
     // This is called when button state changes.                               //
@@ -122,7 +140,7 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
       // Button events can be received from now on.
       sl_button_enable(SL_SIMPLE_BUTTON_INSTANCE(0));
 
-      app_log_info("Blinky example initialized." APP_LOG_NL);
+      app_log_info("Knight Service example initialized." APP_LOG_NL);
 
       break;
 
@@ -151,58 +169,59 @@ void sl_bt_on_event(sl_bt_msg_t *evt)
     // -------------------------------
     // This event indicates that the value of an attribute in the local GATT
     // database was changed by a remote GATT client.
-    case sl_bt_evt_gatt_server_attribute_value_id:
-      // The value of the gattdb_led_control characteristic was changed.
-      if (gattdb_led_control == evt->data.evt_gatt_server_attribute_value.attribute) {
-        uint8_t data_recv;
-        size_t data_recv_len;
+    case sl_bt_evt_gatt_server_attribute_value_id:{
+      sl_bt_evt_gatt_server_attribute_value_t *pPkt = &evt->data.evt_gatt_server_attribute_value;
+      if (pPkt->attribute == gattdb_button_counter)
+        {
+              uint16_t * val = (uint16_t *)pPkt->value.data;
+              app_log_info(" ButtonCounter New value: %d\r\n", *val);
+            }
+      else if (pPkt->attribute == gattdb_my_data1) {
+              if (pPkt->value.len == 4) {
+                uint8_t new_data2[4];
+                new_data2[0] = pPkt->value.data[0] + pPkt->value.data[3];
+                new_data2[1] = pPkt->value.data[1] + pPkt->value.data[3];
+                new_data2[2] = pPkt->value.data[2] + pPkt->value.data[3];
+                new_data2[3] = pPkt->value.data[3];
 
-        // Read characteristic value.
-        sc = sl_bt_gatt_server_read_attribute_value(gattdb_led_control,
-                                                    0,
-                                                    sizeof(data_recv),
-                                                    &data_recv_len,
-                                                    &data_recv);
-        (void)data_recv_len;
-        app_log_status_error(sc);
+                sc = sl_bt_gatt_server_write_attribute_value(gattdb_my_data2, 0, sizeof(new_data2), new_data2);
+                app_log_status_error(sc);
 
-        if (sc != SL_STATUS_OK) {
-          break;
-        }
+                sc = sl_bt_gatt_server_notify_all(gattdb_my_data2, sizeof(new_data2), new_data2);
+                app_log_status_error(sc);
 
-        // Toggle LED.
-        if (data_recv == 0x00) {
-          sl_led_turn_off(SL_SIMPLE_LED_INSTANCE(0));
-          app_log_info("LED off." APP_LOG_NL);
-        } else if (data_recv == 0x01) {
-          sl_led_turn_on(SL_SIMPLE_LED_INSTANCE(0));
-          app_log_info("LED on." APP_LOG_NL);
-        } else {
-          app_log_error("Invalid attribute value: 0x%02x" APP_LOG_NL, (int)data_recv);
-        }
-      }
-      break;
+                app_log_info("  MyData2 updated to: %d, %d, %d, %d\r\n",
+                             new_data2[0], new_data2[1], new_data2[2], new_data2[3]);
+              }
+              else {
+                app_log_info("  Error: MyData1 requires exactly 4 bytes! Received %d\r\n", pPkt->value.len);
+              }
+            }
+
+      break;}
 
     // -------------------------------
     // This event occurs when the remote device enabled or disabled the
     // notification.
-    case sl_bt_evt_gatt_server_characteristic_status_id:
-      if (gattdb_report_button == evt->data.evt_gatt_server_characteristic_status.characteristic) {
-        // A local Client Characteristic Configuration descriptor was changed in
-        // the gattdb_report_button characteristic.
-        if (evt->data.evt_gatt_server_characteristic_status.client_config_flags
-            & sl_bt_gatt_notification) {
-          // The client just enabled the notification. Send notification of the
-          // current button state stored in the local GATT table.
-          app_log_info("Notification enabled." APP_LOG_NL);
+    case sl_bt_evt_gatt_server_characteristic_status_id:{
+      sl_bt_evt_gatt_server_characteristic_status_t *pPkt = &evt->data.evt_gatt_server_characteristic_status;
+      if (pPkt->characteristic == gattdb_button_counter)
+        {
+              if (pPkt->client_config_flags & sl_bt_gatt_notification) {
+                app_log_info("  ButtonCounter notifs enabled\r\n");
+              } else {
+                app_log_info("  ButtonCounter notifs disabled\r\n");
+              }
+            }
 
-          sc = send_report_button_notification();
-          app_log_status_error(sc);
-        } else {
-          app_log_info("Notification disabled." APP_LOG_NL);
-        }
-      }
-      break;
+            if (pPkt->characteristic == gattdb_my_data2) {
+              if (pPkt->client_config_flags & sl_bt_gatt_notification) {
+                app_log_info("  MyData2 notifications ENABLED\r\n");
+              } else {
+                app_log_info("  MyData2 notifications DISABLED\r\n");
+              }
+            }
+      break;}
 
     ///////////////////////////////////////////////////////////////////////////
     // Add additional event handlers here as your application requires!      //
